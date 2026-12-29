@@ -1,9 +1,7 @@
 import { SignIn } from "@clerk/nextjs";
+import { SIGNUP_URL } from "@/constants/app-routes";
+import { authFormAppearance } from "@/lib/clerk-appearance";
 
 export default function Login() {
-    return (
-        <div className="flex items-center justify-center h-screen">
-            <SignIn signUpUrl="/signup" />
-        </div>
-    );
+  return <SignIn signUpUrl={SIGNUP_URL} appearance={authFormAppearance} />;
 }

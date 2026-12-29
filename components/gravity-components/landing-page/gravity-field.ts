@@ -24,7 +24,10 @@ export function getBody(width: number, height: number) {
   };
 }
 
-export function createGravityField(canvas: HTMLCanvasElement) {
+export function createGravityField(
+  canvas: HTMLCanvasElement,
+  bodyFor: typeof getBody = getBody,
+) {
   const ctx = canvas.getContext("2d");
   let width = 0;
   let height = 0;
@@ -45,7 +48,7 @@ export function createGravityField(canvas: HTMLCanvasElement) {
     const lineColor = theme.getPropertyValue("--foreground").trim();
     const bodyColor = theme.getPropertyValue("--primary").trim();
 
-    const body = getBody(width, height);
+    const body = bodyFor(width, height);
     const bx = body.x + state.leanX;
     const by = body.y + state.leanY;
     const orbit = body.r * 2.3;
