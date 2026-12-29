@@ -1,82 +1,189 @@
 "use client";
 
-import { motion } from "motion/react";
+import { useRef } from "react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { SIGNUP_URL } from "@/constants/app-routes";
+import { gsap, MOTION_OK, MOTION_REDUCED, SplitText, useGSAP } from "@/lib/gsap";
+import { createGravityField, getBody, type FieldState } from "./gravity-field";
+
+/** Centre of an element relative to `root`, ignoring any transforms. */
+function centerWithin(el: HTMLElement, root: HTMLElement) {
+  let x = el.offsetWidth / 2;
+  let y = el.offsetHeight / 2;
+  let node: HTMLElement | null = el;
+  while (node && node !== root) {
+    x += node.offsetLeft;
+    y += node.offsetTop;
+    node = node.offsetParent as HTMLElement | null;
+  }
+  return { x, y };
+}
 
 export default function HeroSection() {
+  const root = useRef<HTMLElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useGSAP(
+    () => {
+      const hero = root.current;
+      const canvas = canvasRef.current;
+      if (!hero || !canvas) return;
+
+      const field = createGravityField(canvas);
+      const mm = gsap.matchMedia();
+
+      mm.add(MOTION_REDUCED, () => {
+        const still: FieldState = { leanX: 0, leanY: 0, mass: 1, angle: -0.7 };
+        const render = () => {
+          field.resize();
+          field.draw(still);
+        };
+        const resizeObserver = new ResizeObserver(render);
+        resizeObserver.observe(canvas);
+        // Nothing redraws per frame here, so repaint when the theme changes.
+        const themeObserver = new MutationObserver(render);
+        themeObserver.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ["class", "data-theme"],
+        });
+        return () => {
+          resizeObserver.disconnect();
+          themeObserver.disconnect();
+        };
+      });
+
+      mm.add(MOTION_OK, () => {
+        const state: FieldState = { leanX: 0, leanY: 0, mass: 0, angle: -0.7 };
+
+        // Draw loop, paused while the hero is off screen.
+        let visible = true;
+        const render = () => {
+          if (visible) field.draw(state);
+        };
+        field.resize();
+        gsap.ticker.add(render);
+        const resizeObserver = new ResizeObserver(() => {
+          field.resize();
+          render();
+        });
+        resizeObserver.observe(canvas);
+        const visibility = new IntersectionObserver(([entry]) => {
+          visible = entry.isIntersecting;
+        });
+        visibility.observe(hero);
+
+        gsap.to(state, {
+          angle: `+=${Math.PI * 2}`,
+          duration: 16,
+          ease: "none",
+          repeat: -1,
+        });
+
+        // Entrance: the body forms, the lattice sinks, the words settle.
+        const split = SplitText.create(".hero-title", { type: "words,chars" });
+        gsap.set(".hero-title", { autoAlpha: 1 });
+        gsap
+          .timeline({ defaults: { ease: "power3.out" } })
+          .to(state, { mass: 1, duration: 1.8, ease: "expo.out" }, 0.1)
+          .fromTo(
+            split.words,
+            { y: -48, autoAlpha: 0 },
+            { y: 0, autoAlpha: 1, duration: 0.9, stagger: 0.09 },
+            0.2,
+          )
+          .fromTo(
+            ".hero-intro",
+            { y: 16, autoAlpha: 0 },
+            { y: 0, autoAlpha: 1, duration: 0.7, stagger: 0.1 },
+            0.7,
+          );
+
+        // Scroll: every letter of the headline falls into the body.
+        const target = () => getBody(hero.offsetWidth, hero.offsetHeight);
+        gsap
+          .timeline({
+            scrollTrigger: {
+              trigger: hero,
+              start: () => `top ${hero.offsetTop}px`,
+              end: "+=90%",
+              pin: true,
+              scrub: 0.6,
+              invalidateOnRefresh: true,
+            },
+          })
+          .to(".hero-details", { autoAlpha: 0, y: 24, duration: 0.25 }, 0)
+          .to(
+            split.chars,
+            {
+              x: (_, el: HTMLElement) => target().x - centerWithin(el, hero).x,
+              y: (_, el: HTMLElement) => target().y - centerWithin(el, hero).y,
+              rotation: () => gsap.utils.random(-120, 120),
+              scale: 0,
+              duration: 0.6,
+              ease: "power2.in",
+              stagger: { amount: 0.35, from: "end" },
+            },
+            0.05,
+          );
+
+        // The body leans slightly toward the pointer.
+        const leanX = gsap.quickTo(state, "leanX", { duration: 1.2, ease: "power3" });
+        const leanY = gsap.quickTo(state, "leanY", { duration: 1.2, ease: "power3" });
+        const onMove = (event: PointerEvent) => {
+          if (event.pointerType !== "mouse") return;
+          const rect = hero.getBoundingClientRect();
+          const { x, y } = target();
+          leanX((event.clientX - rect.left - x) * 0.06);
+          leanY((event.clientY - rect.top - y) * 0.06);
+        };
+        hero.addEventListener("pointermove", onMove);
+
+        return () => {
+          gsap.ticker.remove(render);
+          resizeObserver.disconnect();
+          visibility.disconnect();
+          hero.removeEventListener("pointermove", onMove);
+        };
+      });
+    },
+    { scope: root },
+  );
+
   return (
-    <>
-      {/* Rocket animation */}
-      <motion.div
-        className="absolute top-10 right-10 text-6xl"
-        animate={{
-          y: [-20, -100],
-          x: [0, 50],
-          rotate: 45,
-        }}
-        transition={{
-          duration: 3,
-          repeat: Infinity,
-          repeatDelay: 2,
-        }}
-      >
-        🚀
-      </motion.div>
+    <section
+      ref={root}
+      className="relative h-[calc(100svh-4rem)] min-h-[36rem] w-full overflow-hidden"
+    >
+      <noscript>
+        <style>{`.hero-title, .hero-intro { visibility: visible !important; }`}</style>
+      </noscript>
 
-      <motion.h1
-        className="text-4xl sm:text-6xl lg:text-8xl font-bold tracking-tight leading-tight flex gap-2 items-center justify-center"
-        initial={{ opacity: 0, y: -50 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.8, ease: "easeOut" }}
-      >
-        <motion.span
-          animate={{
-            textShadow: [
-              "0 0 20px rgba(168, 85, 247, 0.4)",
-              "0 0 40px rgba(168, 85, 247, 0.8)",
-              "0 0 20px rgba(168, 85, 247, 0.4)",
-            ],
-          }}
-          transition={{
-            duration: 2,
-            repeat: Infinity,
-          }}
-        >
-          Gravity!
-        </motion.span>
-      </motion.h1>
+      <canvas
+        ref={canvasRef}
+        aria-hidden
+        className="absolute inset-0 h-full w-full mask-[radial-gradient(circle_at_50%_80%,black_25%,transparent_75%)] lg:mask-[radial-gradient(circle_at_76%_50%,black_20%,transparent_62%)]"
+      />
 
-      <section className="max-w-5xl w-full text-center space-y-8">
-        <motion.h2
-          className="text-md sm:text-md lg:text-xl font-bold tracking-tight leading-tight"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.3, duration: 0.8 }}
-        >
-          What pulls{" "}
-          <motion.span
-            className="bg-linear-to-r from-purple-400 to-pink-500 dark:bg-linear-gradient-to-r dark:from-purple-400 dark:to-pink-500 bg-clip-text text-transparent"
-            animate={{
-              backgroundPosition: ["0% 50%", "100% 50%", "0% 50%"],
-            }}
-            transition={{
-              duration: 3,
-              repeat: Infinity,
-            }}
-          >
-            you in?
-          </motion.span>
-        </motion.h2>
-
-        <motion.p
-          className="max-w-2xl mx-auto text-lg sm:text-xl dark:text-gray-400"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5, duration: 0.8 }}
-        >
-          Gravity is a social space built around thoughts, depth, and meaning —
-          not likes, not noise.
-        </motion.p>
-      </section>
-    </>
+      <div className="pointer-events-none relative mx-auto flex h-full max-w-6xl flex-col px-4 pt-14 sm:px-8 lg:justify-center lg:pt-0">
+        <h1 className="hero-title max-w-[11ch] text-5xl leading-[1.05] font-bold tracking-tighter text-balance motion-safe:invisible sm:text-7xl lg:text-8xl">
+          What pulls you in?
+        </h1>
+        <div className="hero-details mt-6 max-w-md lg:mt-8">
+          <p className="hero-intro text-base leading-relaxed text-muted-foreground motion-safe:invisible sm:text-lg">
+            Gravity is a social space built around thoughts, depth, and meaning.
+            Not likes, not noise.
+          </p>
+          <div className="hero-intro pointer-events-auto mt-8 flex w-fit items-center gap-3 motion-safe:invisible">
+            <Button asChild size="lg" className="h-11">
+              <Link href={SIGNUP_URL}>Sign up</Link>
+            </Button>
+            <Button asChild size="lg" variant="ghost" className="h-11">
+              <a href="#principles">How it&apos;s different</a>
+            </Button>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
